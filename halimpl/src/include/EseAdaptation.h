@@ -1,7 +1,7 @@
 /******************************************************************************
  *
  *
- *  Copyright (C) 2015 NXP Semiconductors
+ *  Copyright (C) 2018-2019 NXP Semiconductors // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -21,12 +21,18 @@
 
 #include "ese_hal_api.h"
 #include "hal_nxpese.h"
-#include <utils/RefBase.h>
 #include <android/hardware/secure_element/1.0/ISecureElement.h>
 #include <android/hardware/secure_element/1.0/ISecureElementHalCallback.h>
 #include <android/hardware/secure_element/1.0/types.h>
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+#include <utils/RefBase.h>
+#include <vendor/nxp/eventprocessor/1.0/INxpEseEvtProcessor.h>
 #include <vendor/nxp/nxpese/1.0/INxpEse.h>
 using vendor::nxp::nxpese::V1_0::INxpEse;
+using vendor::nxp::eventprocessor::V1_0::INxpEseEvtProcessor;
+using ::android::sp;
+class NxpEseDeathRecipient;
+/* MODIFIED-END by zhangjie,BUG-10277814*/
 
 class ThreadMutex {
  public:
@@ -73,14 +79,21 @@ class EseAdaptation {
   virtual ~EseAdaptation();
   static EseAdaptation& GetInstance();
   static int HalIoctl(long arg, void* p_data);
+  /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+  static void HalNfccNtf(long arg, void *p_data);
   tHAL_ESE_ENTRY* GetHalEntryFuncs();
   ese_nxp_IoctlInOutData_t* mCurrentIoctlData;
   tHAL_ESE_ENTRY mSpiHalEntryFuncs;  // function pointers for HAL entry points
+  static android::sp<vendor::nxp::nxpese::V1_0::INxpEse> mHalNxpEse;
+  static android::sp<vendor::nxp::eventprocessor::V1_0::INxpEseEvtProcessor>
+      mHalNxpEseEvtProcessor;
 
- private:
+private:
   EseAdaptation();
   void signal();
   static EseAdaptation* mpInstance;
+  sp<NxpEseDeathRecipient> mNxpEseDeathRecipient;
+  /* MODIFIED-END by zhangjie,BUG-10277814*/
   static ThreadMutex sLock;
   static ThreadMutex sIoctlLock;
   ThreadCondVar mCondVar;
@@ -91,9 +104,7 @@ class EseAdaptation {
   static ThreadCondVar mHalIoctlEvent;
   static android::sp<android::hardware::secure_element::V1_0::ISecureElement>
       mHal;
-  static android::sp<vendor::nxp::nxpese::V1_0::INxpEse> mHalNxpEse;
 #if (NXP_EXTNS == TRUE)
-  pthread_t mThreadId;
   static ThreadCondVar mHalCoreResetCompletedEvent;
   static ThreadCondVar mHalCoreInitCompletedEvent;
   static ThreadCondVar mHalInitCompletedEvent;

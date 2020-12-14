@@ -1,6 +1,6 @@
 /******************************************************************************
  *
- *  Copyright 2018 NXP
+ *  Copyright 2018-2019 NXP // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -38,8 +38,11 @@ sp<V1_0::INfcClientCallback> Nfc::mCallbackV1_0 = nullptr;
 
 Return<V1_0::NfcStatus> Nfc::open_1_1(
     const sp<V1_1::INfcClientCallback>& clientCallback) {
+  /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+  ALOGD_IF(nfc_debug_enabled, "Nfc::open_1_1(): enter");
   if (clientCallback == nullptr) {
-    ALOGD_IF(nfc_debug_enabled, "Nfc::open null callback");
+    ALOGD_IF(nfc_debug_enabled, "Nfc::open(): null callback");
+    /* MODIFIED-END by zhangjie,BUG-10277814*/
     return V1_0::NfcStatus::FAILED;
   } else {
     mCallbackV1_1 = clientCallback;
@@ -51,9 +54,11 @@ Return<V1_0::NfcStatus> Nfc::open_1_1(
 // Methods from ::android::hardware::nfc::V1_0::INfc follow.
 Return<V1_0::NfcStatus> Nfc::open(
     const sp<V1_0::INfcClientCallback>& clientCallback) {
-  ALOGD_IF(nfc_debug_enabled, "Nfc::open Enter");
+  /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+  ALOGD_IF(nfc_debug_enabled, "Nfc::open(): enter");
   if (clientCallback == nullptr) {
-    ALOGD_IF(nfc_debug_enabled, "Nfc::open null callback");
+    ALOGD_IF(nfc_debug_enabled, "Nfc::open(): null callback");
+    /* MODIFIED-END by zhangjie,BUG-10277814*/
     return V1_0::NfcStatus::FAILED;
   } else {
     mCallbackV1_0 = clientCallback;
@@ -61,7 +66,7 @@ Return<V1_0::NfcStatus> Nfc::open(
   }
 
   NFCSTATUS status = phNxpNciHal_open(eventCallback, dataCallback);
-  ALOGD_IF(nfc_debug_enabled, "Nfc::open Exit");
+  ALOGD_IF(nfc_debug_enabled, "Nfc::open(): exit"); // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
   return CHK_STATUS(status);
 }
 
@@ -110,7 +115,7 @@ Return<V1_0::NfcStatus> Nfc::powerCycle() {
 
 // Methods from ::android::hardware::nfc::V1_1::INfc follow.
 Return<void> Nfc::factoryReset() {
-  phNxpNciHal_do_factory_reset();
+  phNxpNciHal_reset_nfcee_session(true); // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
   return Void();
 }
 

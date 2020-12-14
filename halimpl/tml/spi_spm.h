@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2012-2014 NXP Semiconductors
+ * Copyright 2018-2020 NXP // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,13 +30,11 @@ typedef enum {
   phPalEse_e_ResetDevice = PH_PALESE_RESETDEVICE, /*!< Reset the device */
   phPalEse_e_EnableLog,      /*!< Enable the spi driver logs */
   phPalEse_e_EnablePollMode, /*!< Enable the polling for SPI */
-  phPalEse_e_GetEseAccess,   /*!< get the bus access in specified timeout */
   phPalEse_e_ChipRst,        /*!< eSE Chip reset using ISO RST pin*/
   phPalEse_e_EnableThroughputMeasurement, /*!< Enable throughput measurement */
   phPalEse_e_SetPowerScheme,              /*!< Set power scheme */
   phPalEse_e_GetSPMStatus,                /*!< Get SPM(power mgt) status */
   phPalEse_e_DisablePwrCntrl,
-  phPalEse_e_SetJcopDwnldState, /*!< Set Jcop Download state */
 } phPalEse_ControlCode_t;
 
 /*******************************************************************************
@@ -52,5 +50,7 @@ typedef enum {
 **                  -1   - ioctl operation failure
 **
 *******************************************************************************/
-int phPalEse_spi_ioctl(phPalEse_ControlCode_t eControlCode,void *pDevHandle, long level);
-
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+int phPalEse_spi_ioctl(phPalEse_ControlCode_t eControlCode, void *pDevHandle,
+                       long level);
+                       /* MODIFIED-END by zhangjie,BUG-10277814*/

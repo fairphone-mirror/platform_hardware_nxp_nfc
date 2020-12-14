@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2010-2019 NXP Semiconductors
+ * Copyright 2015-2020 NXP // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,23 +17,32 @@
 #ifndef PHNFCTYPES_H
 #define PHNFCTYPES_H
 
-#include <stdbool.h>
 #include <stdint.h>
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+#include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <unistd.h>
+#include <stdbool.h>
 #include "Nxp_Features.h"
 
+#ifndef true
+#define true (0x01) /* Logical True Value */
+#endif
 #ifndef TRUE
 #define TRUE (0x01) /* Logical True Value */
 #endif
+#ifndef false
+#define false (0x00) /* Logical False Value */
+#endif
+/* MODIFIED-END by zhangjie,BUG-10277814*/
 #ifndef FALSE
 #define FALSE (0x00) /* Logical False Value */
 #endif
 typedef uint8_t utf8_t;     /* UTF8 Character String */
 typedef uint8_t bool_t;     /* boolean data type */
 typedef uint16_t NFCSTATUS; /* Return values */
+
 #define STATIC static
 
 #define PHNFC_MAX_UID_LENGTH 0x0AU /* Maximum UID length expected */
@@ -119,10 +128,34 @@ typedef struct phLibNfc_DeferredCall {
   pphLibNfc_DeferredParameter_t pParameter; /* pointer to Deferred parameter */
 } phLibNfc_DeferredCall_t;
 
-/*
- *  Enumerated MIFARE Commands
- */
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+#if (NXP_EXTNS == TRUE)
+typedef enum p61_access_state {
+  P61_STATE_INVALID = 0x0000,
+  P61_STATE_IDLE = 0x0100,         /* p61 is free to use */
+  P61_STATE_WIRED = 0x0200,        /* p61 is being accessed by DWP (NFCC)*/
+  P61_STATE_SPI = 0x0400,          /* P61 is being accessed by SPI */
+  P61_STATE_DWNLD = 0x0800,        /* NFCC fw download is in progress */
+  P61_STATE_SPI_PRIO = 0x1000,     /*Start of p61 access by SPI on priority*/
+  P61_STATE_SPI_PRIO_END = 0x2000, /*End of p61 access by SPI on priority*/
+  P61_STATE_SPI_END = 0x4000,
+  P61_STATE_JCP_DWNLD = 0x8000,           /* JCOP downlad in progress */
+  P61_STATE_SECURE_MODE = 0x100000,       /* secure mode state*/
+  P61_STATE_SPI_SVDD_SYNC_START = 0x0001, /*ESE_VDD Low req by SPI*/
+  P61_STATE_SPI_SVDD_SYNC_END = 0x0002,   /*ESE_VDD is Low by SPI*/
+  P61_STATE_DWP_SVDD_SYNC_START = 0x0004, /*ESE_VDD  Low req by Nfc*/
+  P61_STATE_DWP_SVDD_SYNC_END = 0x0008    /*ESE_VDD is Low by Nfc*/
+} p61_access_state_t;
 
-#define UNUSED(X) (void)(X);
+typedef enum jcop_dwnld_state {
+  JCP_DWNLD_IDLE = P61_STATE_JCP_DWNLD, /* jcop dwnld is not ongoing*/
+  JCP_DWNLD_INIT = 0x8010,              /* jcop dwonload init state*/
+  JCP_DWNLD_START = 0x8020,             /* download started */
+  JCP_SPI_DWNLD_COMPLETE = 0x8040, /* jcop download complete in spi interface*/
+  JCP_DWP_DWNLD_COMPLETE = 0x8080, /* jcop download complete */
+} jcop_dwnld_state_t;
+#endif
+#define UNUSED(X) (void) (X);
+/* MODIFIED-END by zhangjie,BUG-10277814*/
 
 #endif /* PHNFCTYPES_H */

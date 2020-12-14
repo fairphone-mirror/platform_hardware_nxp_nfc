@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2010-2014 NXP Semiconductors
+ * Copyright (C) 2015 NXP Semiconductors // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,7 +26,7 @@
  *
  * Callback for handling the received data/response from PN54X.
  * Parameters to be passed/registered to download context during respective
- * download function call:
+ *download function call: // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
  *      pContext - Upper layer context
  *      wStatus  - Status of the transaction
  *      pInfo    - Contains the Transaction Info
@@ -43,14 +43,18 @@ typedef void (*pphDnldNfc_RspCb_t)(void* pContext, NFCSTATUS wStatus,
 #define PHDNLDNFC_HWVER_MRA2_1 (0x04U) /* ChipVersion MRA2.1 */
 #define PHDNLDNFC_HWVER_MRA2_2 (0x05U) /* ChipVersion MRA2.2 */
 
+/* PN548AD ChipVersion MRA1.0 */
+#define PHDNLDNFC_HWVER_PN548AD_MRA1_0 (0x08U)
+
 /* PN551 ChipVersion MRA1.0 */
 #define PHDNLDNFC_HWVER_PN551_MRA1_0 (0x08U)
-/* PN553-NCI1.0 ChipVersion MRA1.0 */
-#define PHDNLDNFC_HWVER_PN553_MRA1_0 (0x0BU)
-/* PN553 A0 -> 0x40 hardware version
-   PN553 B0 -> 0x41
-   PN80T A0 -> 0x50
-   PN80T B0 -> 0x51 */
+
+#define PHDNLDNFC_HWVER_PN553_MRA1_0 \
+  (0x0BU) /* PN553-NCI1.0 ChipVersion MRA1.0 */
+          /* PN553 A0 -> 0x40 hardware version
+             PN553 B0 -> 0x41
+             PN80T A0 -> 0x50
+             PN80T B0 -> 0x51 */
 #define PHDNLDNFC_HWVER_PN553_MRA1_0_UPDATED (0x40U)
 #define PHDNLDNFC_HWVER_PN557_MRA1_0 (0x01U)
 /*
@@ -128,9 +132,12 @@ extern NFCSTATUS phDnldNfc_InitImgInfo(void);
 extern NFCSTATUS phDnldNfc_LoadRecInfo(void);
 extern NFCSTATUS phDnldNfc_LoadPKInfo(void);
 extern void phDnldNfc_CloseFwLibHandle(void);
-extern NFCSTATUS phDnldNfc_LoadFW(uint8_t** pImgInfo, uint16_t* pImgInfoLen);
-extern NFCSTATUS phDnldNfc_LoadBinFW(uint8_t** pImgInfo, uint16_t* pImgInfoLen);
-extern NFCSTATUS phDnldNfc_LoadRecoveryFW(uint8_t** pImgInfo,
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+extern NFCSTATUS phDnldNfc_LoadFW(const char* pathName, uint8_t** pImgInfo,
+                                  uint16_t* pImgInfoLen);
+extern NFCSTATUS phDnldNfc_LoadRecoveryFW(const char* pathName,
+                                          uint8_t** pImgInfo,
+                                          /* MODIFIED-END by zhangjie,BUG-10277814*/
                                           uint16_t* pImgInfoLen);
 extern NFCSTATUS phDnldNfc_UnloadFW(void);
 #endif /* PHDNLDNFC_H */
