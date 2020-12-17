@@ -1,5 +1,4 @@
 /*
- /* MODIFIED-BEGIN by zhangjie, 2020-12-14, BUG-10277814*/
  * Copyright (C) 2010 The Android Open Source Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,7 +19,6 @@
  *  The original Work has been changed by NXP Semiconductors.
  *
  *  Copyright (C) 2015-2019 NXP Semiconductors
- // MODIFIED-END by zhangjie, BUG-10277814
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
