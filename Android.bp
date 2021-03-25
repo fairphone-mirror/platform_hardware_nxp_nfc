@@ -1,5 +1,5 @@
 cc_library_shared {
-    name: "nfc_nci_nxp",
+    name: "_deprecated_nfc_nci_nxp",
     defaults: ["hidl_defaults"],
     proprietary: true,
 
@@ -82,7 +82,7 @@ cc_library_shared {
 }
 
 cc_binary {
-    name: "android.hardware.nfc@1.2-service",
+    name: "_deprecated_android.hardware.nfc@1.2-service",
     defaults: ["hidl_defaults"],
     proprietary: true,
     init_rc: ["1.2/android.hardware.nfc@1.2-service.rc"],
