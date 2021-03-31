@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2010-2014 NXP Semiconductors
+ * Copyright (C) 2015-2018 NXP Semiconductors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,19 +18,21 @@
  * TML Implementation.
  */
 
-#include <phDal4Nfc_messageQueueLib.h>
-#include <phNxpLog.h>
-#include <phNxpNciHal_utils.h>
-#include <phOsalNfc_Timer.h>
 #include <phTmlNfc.h>
+#include <phOsalNfc_Timer.h>
+#include <phNxpLog.h>
+#include <phDal4Nfc_messageQueueLib.h>
 #include <phTmlNfc_i2c.h>
+#include <phNxpNciHal_utils.h>
+#include <errno.h>
 
 /*
  * Duration of Timer to wait after sending an Nci packet
  */
 #define PHTMLNFC_MAXTIME_RETRANSMIT (200U)
 #define MAX_WRITE_RETRY_COUNT 0x03
-#define MAX_READ_RETRY_DELAY_IN_MILLISEC (150U)
+#define MAX_READ_RETRY_COUNT 0x05
+
 /* Retry Count = Standby Recovery time of NFCC / Retransmission time + 1 */
 static uint8_t bCurrentRetryCount = (2000 / PHTMLNFC_MAXTIME_RETRANSMIT) + 1;
 
@@ -41,15 +43,19 @@ static uint8_t bCurrentRetryCount = (2000 / PHTMLNFC_MAXTIME_RETRANSMIT) + 1;
 #define PH_TMLNFC_VALUE_ONE (0x01)
 
 /* Initialize Context structure pointer used to access context structure */
+phTmlNfc_i2cfragmentation_t fragmentation_enabled;
 phTmlNfc_Context_t* gpphTmlNfc_Context = NULL;
 /* Local Function prototypes */
 static NFCSTATUS phTmlNfc_StartThread(void);
 static void phTmlNfc_ReadDeferredCb(void* pParams);
 static void phTmlNfc_WriteDeferredCb(void* pParams);
-static void * phTmlNfc_TmlThread(void* pParam);
-static void * phTmlNfc_TmlWriterThread(void* pParam);
+static void* phTmlNfc_TmlThread(void* pParam);
+static void* phTmlNfc_TmlWriterThread(void* pParam);
 static void phTmlNfc_ReTxTimerCb(uint32_t dwTimerId, void* pContext);
 static NFCSTATUS phTmlNfc_InitiateTimer(void);
+static void phTmlNfc_WaitWriteComplete(void);
+static void phTmlNfc_SignalWriteComplete(void);
+static int phTmlNfc_WaitReadInit(void);
 
 /* Function definitions */
 
@@ -112,10 +118,13 @@ NFCSTATUS phTmlNfc_Init(pphTmlNfc_Config_t pConfig) {
         gpphTmlNfc_Context->tWriteInfo.bEnable = 0;
         gpphTmlNfc_Context->tReadInfo.bThreadBusy = false;
         gpphTmlNfc_Context->tWriteInfo.bThreadBusy = false;
+
         if (pthread_mutex_init(&gpphTmlNfc_Context->readInfoUpdateMutex,
                                NULL) != 0) {
           wInitStatus = NFCSTATUS_FAILED;
         } else if (0 != sem_init(&gpphTmlNfc_Context->rxSemaphore, 0, 0)) {
+          wInitStatus = NFCSTATUS_FAILED;
+        } else if (0 != phTmlNfc_WaitReadInit()) {
           wInitStatus = NFCSTATUS_FAILED;
         } else if (0 != sem_init(&gpphTmlNfc_Context->txSemaphore, 0, 0)) {
           wInitStatus = NFCSTATUS_FAILED;
@@ -217,14 +226,14 @@ static NFCSTATUS phTmlNfc_StartThread(void) {
   /* Create Reader and Writer threads */
   pthread_create_status =
       pthread_create(&gpphTmlNfc_Context->readerThread, NULL,
-                     &phTmlNfc_TmlThread, (void*)h_threadsEvent);
+                     phTmlNfc_TmlThread, (void*)h_threadsEvent);
   if (0 != pthread_create_status) {
     wStartStatus = NFCSTATUS_FAILED;
   } else {
     /*Start Writer Thread*/
     pthread_create_status =
         pthread_create(&gpphTmlNfc_Context->writerThread, NULL,
-                       &phTmlNfc_TmlWriterThread, (void*)h_threadsEvent);
+                       phTmlNfc_TmlWriterThread, (void*)h_threadsEvent);
     if (0 != pthread_create_status) {
       wStartStatus = NFCSTATUS_FAILED;
     }
@@ -296,11 +305,12 @@ static NFCSTATUS phTmlNfc_InitiateTimer(void) {
 ** Returns          None
 **
 *******************************************************************************/
-static void * phTmlNfc_TmlThread(void* pParam) {
+static void* phTmlNfc_TmlThread(void* pParam) {
   NFCSTATUS wStatus = NFCSTATUS_SUCCESS;
   int32_t dwNoBytesWrRd = PH_TMLNFC_RESET_VALUE;
   uint8_t temp[260];
-  uint8_t readRetryDelay = 0;
+  uint8_t read_count = 0;
+
   /* Transaction info buffer to be passed to Callback Thread */
   static phTmlNfc_TransactInfo_t tTransactionInfo;
   /* Structure containing Tml callback function and parameters to be invoked
@@ -328,29 +338,56 @@ static void * phTmlNfc_TmlThread(void* pParam) {
       dwNoBytesWrRd = PH_TMLNFC_RESET_VALUE;
 
       /* Read the data from the file onto the buffer */
-      if (NULL != gpphTmlNfc_Context->pDevHandle) {
+      if (((uintptr_t)gpphTmlNfc_Context->pDevHandle) > 0) {
         NXPLOG_TML_D("PN54X - Invoking I2C Read.....\n");
         dwNoBytesWrRd =
             phTmlNfc_i2c_read(gpphTmlNfc_Context->pDevHandle, temp, 260);
 
         if (-1 == dwNoBytesWrRd) {
-          NXPLOG_TML_E("PN54X - Error in I2C Read.....\n");
-          if (readRetryDelay < MAX_READ_RETRY_DELAY_IN_MILLISEC) {
-            /*sleep for 30/60/90/120/150 msec between each read trial incase of read error*/
-            readRetryDelay += 30 ;
-          }
-          usleep(readRetryDelay * 1000);
+            NXPLOG_TML_E("PN54X - Error in I2C Read.....\n");
+            if(nfcFL.nfccFL._NFCC_I2C_READ_WRITE_IMPROVEMENT) {
+                if (read_count <= MAX_READ_RETRY_COUNT) {
+                    read_count++;
+                    /*sleep for 30/60/90/120/150 msec between each read trial incase of
+                     * read error*/
+                    usleep(read_count * 30 * 1000);
+                } else {
+                    /* Fill the Transaction info structure to be passed to Callback
+                     * Function */
+                    tTransactionInfo.wStatus = NFCSTATUS_READ_FAILED;
+                    // tTransactionInfo.pBuff = gpphTmlNfc_Context->tReadInfo.pBuffer;
+                    /* Actual number of bytes read is filled in the structure */
+                    // tTransactionInfo.wLength = gpphTmlNfc_Context->tReadInfo.wLength;
+
+                    /* Read operation Failed. Post a Message onto Callback Thread*/
+                    /* Prepare the message to be posted on User thread */
+                    tDeferredInfo.pCallback = &phTmlNfc_ReadDeferredCb;
+                    tDeferredInfo.pParameter = &tTransactionInfo;
+                    tMsg.eMsgType = PH_LIBNFC_DEFERREDCALL_MSG;
+                    tMsg.pMsgData = &tDeferredInfo;
+                    tMsg.Size = sizeof(tDeferredInfo);
+                    read_count = 0;
+                    NXPLOG_TML_D("PN54X - Posting read failure message.....\n");
+                    phTmlNfc_DeferredCall(gpphTmlNfc_Context->dwCallbackThreadId,
+                            &tMsg);
+                    return NULL;
+                }
+            }
           sem_post(&gpphTmlNfc_Context->rxSemaphore);
         } else if (dwNoBytesWrRd > 260) {
           NXPLOG_TML_E("Numer of bytes read exceeds the limit 260.....\n");
-          readRetryDelay = 0;
+          if(nfcFL.nfccFL._NFCC_I2C_READ_WRITE_IMPROVEMENT) {
+              read_count = 0;
+          }
           sem_post(&gpphTmlNfc_Context->rxSemaphore);
         } else {
           pthread_mutex_lock(&gpphTmlNfc_Context->readInfoUpdateMutex);
           memcpy(gpphTmlNfc_Context->tReadInfo.pBuffer, temp, dwNoBytesWrRd);
-          readRetryDelay =0;
-
-          NXPLOG_TML_D("PN54X - I2C Read successful.....\n");
+          if(nfcFL.nfccFL._NFCC_I2C_READ_WRITE_IMPROVEMENT) {
+              read_count = 0;
+          }
+          NXPLOG_TML_D("PN54X - I2C Read successful.....len = %d\n",
+                       dwNoBytesWrRd);
           /* This has to be reset only after a successful read */
           gpphTmlNfc_Context->tReadInfo.bEnable = 0;
           if ((phTmlNfc_e_EnableRetrans == gpphTmlNfc_Context->eConfig) &&
@@ -371,12 +408,7 @@ static void * phTmlNfc_TmlThread(void* pParam) {
           }
           /* Update the actual number of bytes read including header */
           gpphTmlNfc_Context->tReadInfo.wLength = (uint16_t)(dwNoBytesWrRd);
-          phNxpNciHal_print_packet("RECV",
-                                   gpphTmlNfc_Context->tReadInfo.pBuffer,
-                                   gpphTmlNfc_Context->tReadInfo.wLength);
-
           dwNoBytesWrRd = PH_TMLNFC_RESET_VALUE;
-
           /* Fill the Transaction info structure to be passed to Callback
            * Function */
           tTransactionInfo.wStatus = wStatus;
@@ -392,12 +424,27 @@ static void * phTmlNfc_TmlThread(void* pParam) {
           tMsg.eMsgType = PH_LIBNFC_DEFERREDCALL_MSG;
           tMsg.pMsgData = &tDeferredInfo;
           tMsg.Size = sizeof(tDeferredInfo);
+          /*Don't wait for posting notifications. Only wait for posting
+           * responses*/
+          /*TML reader writer callback syncronization-- START*/
+          pthread_mutex_lock(&gpphTmlNfc_Context->wait_busy_lock);
+          if ((gpphTmlNfc_Context->gWriterCbflag == false) &&
+              ((gpphTmlNfc_Context->tReadInfo.pBuffer[0] & 0x60) != 0x60)) {
+            phTmlNfc_WaitWriteComplete();
+          }
+          /*TML reader writer callback syncronization-- END*/
+          pthread_mutex_unlock(&gpphTmlNfc_Context->wait_busy_lock);
           pthread_mutex_unlock(&gpphTmlNfc_Context->readInfoUpdateMutex);
           NXPLOG_TML_D("PN54X - Posting read message.....\n");
+          phNxpNciHal_print_packet("RECV",
+                                   gpphTmlNfc_Context->tReadInfo.pBuffer,
+                                   gpphTmlNfc_Context->tReadInfo.wLength);
           phTmlNfc_DeferredCall(gpphTmlNfc_Context->dwCallbackThreadId, &tMsg);
         }
       } else {
-        NXPLOG_TML_D("PN54X -gpphTmlNfc_Context->pDevHandle is NULL");
+        NXPLOG_TML_D(
+            "PN54X - NFCSTATUS_INVALID_DEVICE == "
+            "gpphTmlNfc_Context->pDevHandle");
       }
     } else {
       NXPLOG_TML_D("PN54X - read request NOT enabled");
@@ -419,7 +466,7 @@ static void * phTmlNfc_TmlThread(void* pParam) {
 ** Returns          None
 **
 *******************************************************************************/
-static void * phTmlNfc_TmlWriterThread(void* pParam) {
+static void* phTmlNfc_TmlWriterThread(void* pParam) {
   NFCSTATUS wStatus = NFCSTATUS_SUCCESS;
   int32_t dwNoBytesWrRd = PH_TMLNFC_RESET_VALUE;
   /* Transaction info buffer to be passed to Callback Thread */
@@ -443,13 +490,15 @@ static void * phTmlNfc_TmlWriterThread(void* pParam) {
       NXPLOG_TML_D("PN54X - Write requested.....\n");
       /* Set the variable to success initially */
       wStatus = NFCSTATUS_SUCCESS;
-      if (NULL != gpphTmlNfc_Context->pDevHandle) {
+      if (((uintptr_t)gpphTmlNfc_Context->pDevHandle) > 0) {
       retry:
+
         gpphTmlNfc_Context->tWriteInfo.bEnable = 0;
         /* Variable to fetch the actual number of bytes written */
         dwNoBytesWrRd = PH_TMLNFC_RESET_VALUE;
         /* Write the data in the buffer onto the file */
         NXPLOG_TML_D("PN54X - Invoking I2C Write.....\n");
+        gpphTmlNfc_Context->gWriterCbflag = false;
         dwNoBytesWrRd =
             phTmlNfc_i2c_write(gpphTmlNfc_Context->pDevHandle,
                                gpphTmlNfc_Context->tWriteInfo.pBuffer,
@@ -459,7 +508,7 @@ static void * phTmlNfc_TmlWriterThread(void* pParam) {
         if (-1 == dwNoBytesWrRd) {
           if (getDownloadFlag() == true) {
             if (retry_cnt++ < MAX_WRITE_RETRY_COUNT) {
-              NXPLOG_TML_D("PN54X - Error in I2C Write  - Retry 0x%x",
+              NXPLOG_NCIHAL_D("PN54X - Error in I2C Write  - Retry 0x%x",
                               retry_cnt);
               // Add a 10 ms delay to ensure NFCC is not still in stand by mode.
               usleep(10 * 1000);
@@ -502,7 +551,7 @@ static void * phTmlNfc_TmlWriterThread(void* pParam) {
          */
         if ((phTmlNfc_e_EnableRetrans == gpphTmlNfc_Context->eConfig) &&
             (0x00 != (gpphTmlNfc_Context->tWriteInfo.pBuffer[0] & 0xE0))) {
-          if (gpphTmlNfc_Context->bWriteCbInvoked == false) {
+          if (false == gpphTmlNfc_Context->bWriteCbInvoked) {
             if ((NFCSTATUS_SUCCESS == wStatus) || (bCurrentRetryCount == 0)) {
               NXPLOG_TML_D("PN54X - Posting Write message.....\n");
               phTmlNfc_DeferredCall(gpphTmlNfc_Context->dwCallbackThreadId,
@@ -513,9 +562,19 @@ static void * phTmlNfc_TmlWriterThread(void* pParam) {
         } else {
           NXPLOG_TML_D("PN54X - Posting Fresh Write message.....\n");
           phTmlNfc_DeferredCall(gpphTmlNfc_Context->dwCallbackThreadId, &tMsg);
+          if (NFCSTATUS_SUCCESS == wStatus) {
+            /*TML reader writer thread callback syncronization---START*/
+            pthread_mutex_lock(&gpphTmlNfc_Context->wait_busy_lock);
+            gpphTmlNfc_Context->gWriterCbflag = true;
+            phTmlNfc_SignalWriteComplete();
+            /*TML reader writer thread callback syncronization---END*/
+            pthread_mutex_unlock(&gpphTmlNfc_Context->wait_busy_lock);
+          }
         }
       } else {
-        NXPLOG_TML_D("PN54X - gpphTmlNfc_Context->pDevHandle is NULL");
+        NXPLOG_TML_D(
+            "PN54X - NFCSTATUS_INVALID_DEVICE == "
+            "gpphTmlNfc_Context->pDevHandle");
       }
 
       /* If Data packet is sent, then NO retransmission */
@@ -552,6 +611,7 @@ static void * phTmlNfc_TmlWriterThread(void* pParam) {
 **
 *******************************************************************************/
 void phTmlNfc_CleanUp(void) {
+
   if (NULL == gpphTmlNfc_Context) {
     return;
   }
@@ -562,6 +622,8 @@ void phTmlNfc_CleanUp(void) {
   sem_destroy(&gpphTmlNfc_Context->rxSemaphore);
   sem_destroy(&gpphTmlNfc_Context->txSemaphore);
   sem_destroy(&gpphTmlNfc_Context->postMsgSemaphore);
+  pthread_mutex_destroy(&gpphTmlNfc_Context->wait_busy_lock);
+  pthread_cond_destroy(&gpphTmlNfc_Context->wait_busy_condition);
   phTmlNfc_i2c_close(gpphTmlNfc_Context->pDevHandle);
   gpphTmlNfc_Context->pDevHandle = NULL;
   /* Clear memory allocated for storing Context variables */
@@ -590,21 +652,14 @@ void phTmlNfc_CleanUp(void) {
 *******************************************************************************/
 NFCSTATUS phTmlNfc_Shutdown(void) {
   NFCSTATUS wShutdownStatus = NFCSTATUS_SUCCESS;
-
   /* Check whether TML is Initialized */
   if (NULL != gpphTmlNfc_Context) {
     /* Reset thread variable to terminate the thread */
     gpphTmlNfc_Context->bThreadDone = 0;
-    usleep(1000);
     /* Clear All the resources allocated during initialization */
     sem_post(&gpphTmlNfc_Context->rxSemaphore);
-    usleep(1000);
     sem_post(&gpphTmlNfc_Context->txSemaphore);
-    usleep(1000);
     sem_post(&gpphTmlNfc_Context->postMsgSemaphore);
-    usleep(1000);
-    sem_post(&gpphTmlNfc_Context->postMsgSemaphore);
-    usleep(1000);
     pthread_mutex_destroy(&gpphTmlNfc_Context->readInfoUpdateMutex);
     if (0 != pthread_join(gpphTmlNfc_Context->readerThread, (void**)NULL)) {
       NXPLOG_TML_E("Fail to kill reader thread!");
@@ -773,7 +828,6 @@ NFCSTATUS phTmlNfc_Read(uint8_t* pBuffer, uint16_t wLength,
         /* Set event to invoke Reader Thread */
         gpphTmlNfc_Context->tReadInfo.bEnable = 1;
         pthread_mutex_unlock(&gpphTmlNfc_Context->readInfoUpdateMutex);
-
         sem_post(&gpphTmlNfc_Context->rxSemaphore);
       } else {
         wReadStatus = PHNFCSTVAL(CID_NFC_TML, NFCSTATUS_BUSY);
@@ -872,29 +926,92 @@ NFCSTATUS phTmlNfc_IoCtl(phTmlNfc_ControlCode_t eControlCode) {
     wStatus = NFCSTATUS_FAILED;
   } else {
     switch (eControlCode) {
-      case phTmlNfc_e_ResetDevice: {
-        /*Reset PN54X*/
-        phTmlNfc_i2c_reset(gpphTmlNfc_Context->pDevHandle, 1);
-        usleep(100 * 1000);
-        phTmlNfc_i2c_reset(gpphTmlNfc_Context->pDevHandle, 0);
-        usleep(100 * 1000);
-        phTmlNfc_i2c_reset(gpphTmlNfc_Context->pDevHandle, 1);
-        break;
-      }
+      case phTmlNfc_e_ResetDevice:
       case phTmlNfc_e_EnableNormalMode: {
+        /*Block reader thread until VEN Toggling is completed*/
         /*Reset PN54X*/
+        uint8_t read_flag = false;
+        if (gpphTmlNfc_Context->tReadInfo.bEnable) {
+          gpphTmlNfc_Context->tReadInfo.bEnable = 0;
+          read_flag = true;
+        }
+        gpphTmlNfc_Context->tReadInfo.bEnable = 0;
         phTmlNfc_i2c_reset(gpphTmlNfc_Context->pDevHandle, 0);
         usleep(10 * 1000);
         phTmlNfc_i2c_reset(gpphTmlNfc_Context->pDevHandle, 1);
         usleep(100 * 1000);
+        if (read_flag) {
+          gpphTmlNfc_Context->tReadInfo.bEnable = 1;
+          sem_post(&gpphTmlNfc_Context->rxSemaphore);
+        }
         break;
       }
       case phTmlNfc_e_EnableDownloadMode: {
         phTmlNfc_ConfigNciPktReTx(phTmlNfc_e_DisableRetrans, 0);
-        (void)phTmlNfc_i2c_reset(gpphTmlNfc_Context->pDevHandle, 2);
+        gpphTmlNfc_Context->tReadInfo.bEnable = 0;
+        wStatus = phTmlNfc_i2c_reset(gpphTmlNfc_Context->pDevHandle, 2);
         usleep(100 * 1000);
+        gpphTmlNfc_Context->tReadInfo.bEnable = 1;
+        sem_post(&gpphTmlNfc_Context->rxSemaphore);
         break;
       }
+      case phTmlNfc_e_SetJcopDwnldDisable: {
+          if(nfcFL.nfcNxpEse) {
+              wStatus = phTmlNfc_i2c_set_Jcop_dwnld_state(
+                      gpphTmlNfc_Context->pDevHandle, JCP_DWP_DWNLD_COMPLETE);
+          }
+          break;
+      }
+      case phTmlNfc_e_SetNfcServicePid: {
+          if(nfcFL.nfcNxpEse) {
+              wStatus = phTmlNfc_set_pid(gpphTmlNfc_Context->pDevHandle,
+                      gpphTmlNfc_Context->nfc_service_pid);
+          }
+          break;
+      }
+      case phTmlNfc_e_GetP61PwrMode: {
+          if(nfcFL.nfcNxpEse) {
+              wStatus = phTmlNfc_i2c_get_p61_power_state(
+                      gpphTmlNfc_Context->pDevHandle);
+          }
+          break;
+      }
+      case phTmlNfc_e_SetP61WiredMode: {
+          if(nfcFL.nfcNxpEse) {
+              wStatus = phTmlNfc_i2c_set_p61_power_state(
+                              gpphTmlNfc_Context->pDevHandle, 1);
+          }
+          break;
+      }
+      case phTmlNfc_e_SetP61IdleMode: {
+          if(nfcFL.nfcNxpEse) {
+              wStatus = phTmlNfc_i2c_set_p61_power_state(
+                              gpphTmlNfc_Context->pDevHandle, 0);
+          }
+          break;
+      }
+      case phTmlNfc_e_SetLegacyPowerScheme: {
+          if(nfcFL.nfcNxpEse) {
+              wStatus = phTmlNfc_set_power_scheme(
+                      gpphTmlNfc_Context->pDevHandle, 2);
+          }
+          break;
+      }
+      case phTmlNfc_e_SetExtPMUPowerScheme: {
+          if(nfcFL.nfcNxpEse) {
+              wStatus = phTmlNfc_set_power_scheme(
+                      gpphTmlNfc_Context->pDevHandle, 3);
+          }
+          break;
+      }
+      case phTmlNfc_e_SetPN67TPowerScheme: {
+          if(nfcFL.nfcNxpEse) {
+              wStatus = phTmlNfc_set_power_scheme(
+                      gpphTmlNfc_Context->pDevHandle, 1);
+          }
+          break;
+      }
+
       default: {
         wStatus = NFCSTATUS_INVALID_PARAMETER;
         break;
@@ -924,8 +1041,10 @@ void phTmlNfc_DeferredCall(uintptr_t dwThreadId,
   UNUSED(dwThreadId);
   /* Post message on the user thread to invoke the callback function */
   sem_wait(&gpphTmlNfc_Context->postMsgSemaphore);
+
   bPostStatus =
       phDal4Nfc_msgsnd(gpphTmlNfc_Context->dwCallbackThreadId, ptWorkerMsg, 0);
+
   sem_post(&gpphTmlNfc_Context->postMsgSemaphore);
 }
 
@@ -981,6 +1100,87 @@ void phTmlNfc_set_fragmentation_enabled(phTmlNfc_i2cfragmentation_t result) {
 
 phTmlNfc_i2cfragmentation_t phTmlNfc_get_fragmentation_enabled() {
   return fragmentation_enabled;
+}
+
+/*******************************************************************************
+**
+** Function         phTmlNfc_WaitWriteComplete
+**
+** Description      wait function for reader thread
+**
+** Parameters       None
+**
+** Returns          None
+**
+*******************************************************************************/
+static void phTmlNfc_WaitWriteComplete(void) {
+  int ret = -1;
+  struct timespec absTimeout;
+  if (clock_gettime(CLOCK_MONOTONIC, &absTimeout) == -1) {
+    NXPLOG_TML_E("Reader Thread clock_gettime failed");
+  } else {
+    absTimeout.tv_sec += 1; /*1 second timeout*/
+    gpphTmlNfc_Context->wait_busy_flag = true;
+    NXPLOG_TML_D("phTmlNfc_WaitWriteComplete - enter");
+    ret = pthread_cond_timedwait(&gpphTmlNfc_Context->wait_busy_condition,
+                                 &gpphTmlNfc_Context->wait_busy_lock,
+                                 &absTimeout);
+    if ((ret != 0) && (ret != ETIMEDOUT)) {
+      NXPLOG_TML_E("Reader Thread wait failed");
+    }
+    NXPLOG_TML_D("phTmlNfc_WaitWriteComplete - exit");
+  }
+}
+
+/*******************************************************************************
+**
+** Function         phTmlNfc_SignalWriteComplete
+**
+** Description      function to invoke reader thread
+**
+** Parameters       None
+**
+** Returns          None
+**
+*******************************************************************************/
+static void phTmlNfc_SignalWriteComplete(void) {
+  int ret = -1;
+  if (gpphTmlNfc_Context->wait_busy_flag == true) {
+    NXPLOG_TML_D("phTmlNfc_SignalWriteComplete - enter");
+    gpphTmlNfc_Context->wait_busy_flag = false;
+
+    ret = pthread_cond_signal(&gpphTmlNfc_Context->wait_busy_condition);
+    if (ret) {
+      NXPLOG_TML_E(" phTmlNfc_SignalWriteComplete failed, error = 0x%X", ret);
+    }
+    NXPLOG_TML_D("phTmlNfc_SignalWriteComplete - exit");
+  }
+}
+
+/*******************************************************************************
+**
+** Function         phTmlNfc_WaitReadInit
+**
+** Description      init function for reader thread
+**
+** Parameters       None
+**
+** Returns          int
+**
+*******************************************************************************/
+static int phTmlNfc_WaitReadInit(void) {
+  int ret = -1;
+  pthread_condattr_t attr;
+  pthread_condattr_init(&attr);
+  pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+  memset(&gpphTmlNfc_Context->wait_busy_condition, 0,
+         sizeof(gpphTmlNfc_Context->wait_busy_condition));
+  pthread_mutex_init(&gpphTmlNfc_Context->wait_busy_lock, NULL);
+  ret = pthread_cond_init(&gpphTmlNfc_Context->wait_busy_condition, &attr);
+  if (ret) {
+    NXPLOG_TML_E(" phTphTmlNfc_WaitReadInit failed, error = 0x%X", ret);
+  }
+  return ret;
 }
 
 /*******************************************************************************

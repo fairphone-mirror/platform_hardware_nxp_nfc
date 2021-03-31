@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2012-2014 NXP Semiconductors
+ * Copyright (C) 2015 NXP Semiconductors // MODIFIED by zhangjie, 2020-12-17,BUG-10277814
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,9 +16,12 @@
 #ifndef _PHNXPNCIHAL_DNLD_H_
 #define _PHNXPNCIHAL_DNLD_H_
 
-#include <phNfcStatus.h>
 #include <phNfcTypes.h>
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+#include <phNfcStatus.h>
 
-NFCSTATUS phNxpNciHal_fw_download_seq(uint8_t bClkSrcVal, uint8_t bClkFreqVal);
+NFCSTATUS phNxpNciHal_fw_download_seq(uint8_t bClkSrcVal, uint8_t bClkFreqVal,
+                                      uint8_t force_fwDnld_Req);
+                                      /* MODIFIED-END by zhangjie,BUG-10277814*/
 
 #endif /* _PHNXPNCIHAL_DNLD_H_ */

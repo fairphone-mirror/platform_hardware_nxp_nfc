@@ -20,7 +20,7 @@
  *
  *  The original Work has been changed by NXP Semiconductors.
  *
- *  Copyright (C) 2013-2014 NXP Semiconductors
+ *  Copyright 2015-2020 NXP // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -36,18 +36,20 @@
  *
  ******************************************************************************/
 
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+#include <phNxpConfig.h>
 #include <stdio.h>
-#include <sys/stat.h>
-#include <list>
 #include <string>
 #include <vector>
-#include <log/log.h>
-#include <android-base/properties.h>
+#include <list>
+#include <sys/stat.h>
 
-#include <phNxpConfig.h>
 #include <phNxpLog.h>
-#include <errno.h>
+#include <android-base/properties.h>
 #include "sparse_crc32.h"
+#include <cutils/properties.h>
+/* MODIFIED-END by zhangjie,BUG-10277814*/
+
 #if GENERIC_TARGET
 const char alternative_config_path[] = "/data/vendor/nfc/";
 #else
@@ -55,48 +57,59 @@ const char alternative_config_path[] = "";
 #endif
 
 #if 1
-const char* transport_config_paths[] = {"/odm/etc/", "/vendor/etc/", "/etc/"};
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+const char* transport_config_paths[] = {"/odm/etc/", "/vendor/etc/"};
+const char transit_config_path[] = "/data/vendor/nfc/libnfc-nxpTransit.conf";
 #else
 const char* transport_config_paths[] = {"res/"};
 #endif
 const int transport_config_path_size =
     (sizeof(transport_config_paths) / sizeof(transport_config_paths[0]));
-
 #define config_name "libnfc-nxp.conf"
+#if (NXP_EXTNS == TRUE)
+#define extra_config_base "libnfc-"
+#else
 #define extra_config_base "libnfc-nxp-"
+#endif
 #define extra_config_ext ".conf"
 #define IsStringValue 0x80000000
 
+const char rf_config_timestamp_path[] =
+        "/data/vendor/nfc/libnfc-nxpRFConfigState.bin";
+const char tr_config_timestamp_path[] =
+    "/data/vendor/nfc/libnfc-nxpTransitConfigState.bin";
 const char config_timestamp_path[] =
-    "/data/vendor/nfc/libnfc-nxpConfigState.bin";
+        "/data/vendor/nfc/libnfc-nxpConfigState.bin";
+const char default_nxp_config_path[] =
+        "/vendor/etc/libnfc-nxp.conf";
+const char nxp_rf_config_path[] =
+        "/system/vendor/libnfc-nxp_RF.conf";
 
 namespace {
 
 size_t readConfigFile(const char* fileName, uint8_t** p_data) {
   FILE* fd = fopen(fileName, "rb");
   if (fd == nullptr) return 0;
-
   fseek(fd, 0L, SEEK_END);
   const size_t file_size = ftell(fd);
   rewind(fd);
-  if((long)file_size < 0) {
+  if((long)file_size < 0){
     ALOGE("%s Invalid file size file_size = %zu\n",__func__,file_size);
     fclose(fd);
     return 0;
   }
   uint8_t* buffer = new uint8_t[file_size];
   if (!buffer) {
-    fclose(fd);
+    ALOGE("%s  memory allocation failed \n",__func__);
+    /* MODIFIED-END by zhangjie,BUG-10277814*/
     return 0;
   }
   size_t read = fread(buffer, file_size, 1, fd);
   fclose(fd);
-
   if (read == 1) {
     *p_data = buffer;
     return file_size;
   }
-
   delete[] buffer;
   return 0;
 }
@@ -104,6 +117,9 @@ size_t readConfigFile(const char* fileName, uint8_t** p_data) {
 }  // namespace
 
 using namespace ::std;
+
+namespace nxp { // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
+
 
 class CNfcParam : public string {
  public:
@@ -124,8 +140,8 @@ class CNfcConfig : public vector<const CNfcParam*> {
  public:
   virtual ~CNfcConfig();
   static CNfcConfig& GetInstance();
-  friend void readOptionalConfig(const char* optional);
   bool isModified();
+  bool isModified(const char* pName); // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
   void resetModified();
 
   bool getValue(const char* name, char* pValue, size_t len) const;
@@ -133,6 +149,10 @@ class CNfcConfig : public vector<const CNfcParam*> {
   bool getValue(const char* name, unsigned short& rValue) const;
   bool getValue(const char* name, char* pValue, long len, long* readlen) const;
   const CNfcParam* find(const char* p_name) const;
+  /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+  void readNxpTransitConfig(const char* fileName) const;
+  void readNxpRFConfig(const char* fileName) const;
+  /* MODIFIED-END by zhangjie,BUG-10277814*/
   void clean();
 
  private:
@@ -141,9 +161,17 @@ class CNfcConfig : public vector<const CNfcParam*> {
   void moveFromList();
   void moveToList();
   void add(const CNfcParam* pParam);
+  /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+  void dump();
+  bool isAllowed(const char* name);
   list<const CNfcParam*> m_list;
   bool mValidFile;
   uint32_t config_crc32_;
+  uint32_t config_crc32_rf_;
+  uint32_t config_crc32_tr_;
+
+  string mCurrentFile;
+  /* MODIFIED-END by zhangjie,BUG-10277814*/
 
   unsigned long state;
 
@@ -215,7 +243,7 @@ inline int getDigitValue(char c, int base) {
 *******************************************************************************/
 bool findConfigFilePathFromTransportConfigPaths(const string& configName,
                                                 string& filePath) {
-  for (int i = 0; i < transport_config_path_size - 1; i++) {
+  for (int i = 0; i < transport_config_path_size; i++) { // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
     if (configName.empty()) break;
     filePath.assign(transport_config_paths[i]);
     filePath += configName;
@@ -224,6 +252,7 @@ bool findConfigFilePathFromTransportConfigPaths(const string& configName,
       return true;
     }
   }
+  // Config file didnt exist in any of the transport config_paths. // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
   filePath = "";
   return false;
 }
@@ -269,8 +298,19 @@ bool CNfcConfig::readConfig(const char* name, bool bResetContent) {
   char c;
   int bflag = 0;
   state = BEGIN_LINE;
+  /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+  mCurrentFile = name;
 
-  config_crc32_ = sparse_crc32(0, (const void*)p_config, (int)config_size);
+  if (strcmp(default_nxp_config_path, name) == 0) {
+    config_crc32_ = sparse_crc32(0, p_config, config_size);
+  }
+  else if (strcmp(nxp_rf_config_path, name) == 0) {
+    config_crc32_rf_ = sparse_crc32(0, p_config, config_size);
+  }
+  else if (strcmp(transit_config_path, name) == 0) {
+    config_crc32_tr_ = sparse_crc32(0, p_config, config_size);
+  }
+  /* MODIFIED-END by zhangjie,BUG-10277814*/
   mValidFile = true;
   if (size() > 0) {
     if (bResetContent)
@@ -339,7 +379,7 @@ bool CNfcConfig::readConfig(const char* name, bool bResetContent) {
           break;
         }
       // fall through to numValue to handle numValue
-
+        [[fallthrough]]; // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
       case NUM_VALUE:
         if (isDigit(c, base)) {
           numValue *= base;
@@ -421,9 +461,10 @@ bool CNfcConfig::readConfig(const char* name, bool bResetContent) {
 **
 *******************************************************************************/
 CNfcConfig::CNfcConfig()
-    : mValidFile(true),
-      config_crc32_(0),
-      state(0) {}
+    /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+    : mValidFile(true), config_crc32_(0), config_crc32_rf_(0),
+      config_crc32_tr_(0), state(0) {}
+      /* MODIFIED-END by zhangjie,BUG-10277814*/
 
 /*******************************************************************************
 **
@@ -447,7 +488,7 @@ CNfcConfig::~CNfcConfig() {}
 *******************************************************************************/
 CNfcConfig& CNfcConfig::GetInstance() {
   static CNfcConfig theInstance;
-
+  string config_file_name = "libnfc-nxp"; // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
   if (theInstance.size() == 0 && theInstance.mValidFile) {
     string strPath;
     if (alternative_config_path[0] != '\0') {
@@ -458,6 +499,7 @@ CNfcConfig& CNfcConfig::GetInstance() {
         return theInstance;
       }
     }
+
     if (findConfigFilePathFromTransportConfigPaths(
         android::base::GetProperty("persist.vendor.nfc.config_file_name", ""),
         strPath)) {
@@ -470,9 +512,16 @@ CNfcConfig& CNfcConfig::GetInstance() {
     } else {
       findConfigFilePathFromTransportConfigPaths(config_name, strPath);
     }
-    theInstance.readConfig(strPath.c_str(), true);
-  }
 
+    /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+    ALOGD("nxp config file : %s", strPath.c_str());
+    theInstance.readConfig(strPath.c_str(), true);
+#if (NXP_EXTNS == TRUE)
+    theInstance.readNxpTransitConfig(transit_config_path);
+    theInstance.readNxpRFConfig(nxp_rf_config_path);
+#endif
+/* MODIFIED-END by zhangjie,BUG-10277814*/
+  }
   return theInstance;
 }
 
@@ -591,6 +640,36 @@ const CNfcParam* CNfcConfig::find(const char* p_name) const {
 
 /*******************************************************************************
 **
+// MODIFIED-BEGIN by zhangjie, 2020-12-14, BUG-10277814
+** Function:    CNfcConfig::readNxpTransitConfig()
+**
+** Description: read Config settings from transit conf file
+**
+** Returns:     none
+**
+*******************************************************************************/
+void CNfcConfig::readNxpTransitConfig(const char* fileName) const {
+  ALOGD("readNxpTransitConfig-Enter..Reading %s", fileName);
+  CNfcConfig::GetInstance().readConfig(fileName, false);
+}
+
+/*******************************************************************************
+**
+** Function:    CNfcConfig::readNxpRFConfig()
+**
+** Description: read Config settings from RF conf file
+**
+** Returns:     none
+**
+*******************************************************************************/
+void CNfcConfig::readNxpRFConfig(const char* fileName) const {
+  ALOGD("readNxpRFConfig-Enter..Reading %s", fileName);
+  CNfcConfig::GetInstance().readConfig(fileName, false);
+}
+
+/*******************************************************************************
+**
+// MODIFIED-END by zhangjie, BUG-10277814
 ** Function:    CNfcConfig::clean()
 **
 ** Description: reset the setting array
@@ -619,16 +698,75 @@ void CNfcConfig::add(const CNfcParam* pParam) {
     m_list.push_back(pParam);
     return;
   }
+  /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+  if ((mCurrentFile.find("nxpTransit") != std::string::npos) &&
+      !isAllowed(pParam->c_str())) {
+    ALOGD("%s Token restricted. Returning", __func__);
+    return;
+  }
   for (list<const CNfcParam*>::iterator it = m_list.begin(),
                                         itEnd = m_list.end();
        it != itEnd; ++it) {
     if (**it < pParam->c_str()) continue;
-    m_list.insert(it, pParam);
+    if (**it == pParam->c_str())
+      m_list.insert(m_list.erase(it), pParam);
+    else
+      m_list.insert(it, pParam);
+
     return;
   }
   m_list.push_back(pParam);
 }
+/*******************************************************************************
+**
+** Function:    CNfcConfig::dump()
+**
+** Description: prints all elements in the list
+**
+** Returns:     none
+**
+*******************************************************************************/
+void CNfcConfig::dump() {
+  ALOGD("%s Enter", __func__);
 
+  for (list<const CNfcParam*>::iterator it = m_list.begin(),
+                                        itEnd = m_list.end();
+       it != itEnd; ++it) {
+    if ((*it)->str_len() > 0)
+      ALOGD("%s %s \t= %s", __func__, (*it)->c_str(), (*it)->str_value());
+    else
+      ALOGD("%s %s \t= (0x%0lX)\n", __func__, (*it)->c_str(),
+            (*it)->numValue());
+  }
+}
+/*******************************************************************************
+**
+** Function:    CNfcConfig::isAllowed()
+**
+** Description: checks if token update is allowed
+**
+** Returns:     true if allowed else false
+**
+*******************************************************************************/
+bool CNfcConfig::isAllowed(const char* name) {
+  string token(name);
+  bool stat = false;
+  if ((token.find("P2P_LISTEN_TECH_MASK") != std::string::npos) ||
+      (token.find("HOST_LISTEN_TECH_MASK") != std::string::npos) ||
+      (token.find("UICC_LISTEN_TECH_MASK") != std::string::npos) ||
+      (token.find("NXP_ESE_LISTEN_TECH_MASK") != std::string::npos) ||
+      (token.find("POLLING_TECH_MASK") != std::string::npos) ||
+      (token.find("NXP_RF_CONF_BLK") != std::string::npos) ||
+      (token.find("NXP_CN_TRANSIT_BLK_NUM_CHECK_ENABLE") !=
+       std::string::npos) ||
+      (token.find("NXP_FWD_FUNCTIONALITY_ENABLE") != std::string::npos))
+
+  {
+    stat = true;
+  }
+  return stat;
+}
+/* MODIFIED-END by zhangjie,BUG-10277814*/
 /*******************************************************************************
 **
 ** Function:    CNfcConfig::moveFromList()
@@ -674,24 +812,76 @@ bool CNfcConfig::isModified() {
   }
 
   uint32_t stored_crc32 = 0;
-  if (fread(&stored_crc32, sizeof(uint32_t), 1, fd) != 1) {
-    ALOGE("%s File read is not successful errno = %d", __func__, errno);
-  }
+  /* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+  if (fread(&stored_crc32, sizeof(uint32_t), 1, fd) != 1)
+    ALOGE("%s Failed to Read file", __func__);
+
   fclose(fd);
 
   return stored_crc32 != config_crc32_;
 }
 
+bool CNfcConfig::isModified(const char* pName) {
+  FILE* fd = nullptr;
+  bool isRfFile = false;
+  if (strcmp(nxp_rf_config_path, pName) == 0) {
+    isRfFile = true;
+    fd = fopen(rf_config_timestamp_path, "r+");
+  }
+  else if (strcmp(transit_config_path, pName) == 0) {
+    fd = fopen(tr_config_timestamp_path, "r+");
+  }
+  if (fd == nullptr) {
+    return true;
+  }
+
+  uint32_t stored_crc32 = 0;
+  if (fread(&stored_crc32, sizeof(uint32_t), 1, fd) != 1)
+    ALOGE("%s Failed to Read file", __func__);
+
+  fclose(fd);
+
+  if(isRfFile)
+    return stored_crc32 != config_crc32_rf_;
+  else
+    return stored_crc32 != config_crc32_tr_;
+}
+
 void CNfcConfig::resetModified() {
-  FILE* fd = fopen(config_timestamp_path, "w+");
+  FILE* fd = nullptr;
+
+  fd = fopen(config_timestamp_path, "w+");
   if (fd == nullptr) {
     ALOGE("%s Unable to open file '%s' for writing", __func__,
           config_timestamp_path);
-    return;
+  }
+  else
+  {
+    fwrite(&config_crc32_, sizeof(uint32_t), 1, fd);
+    fclose(fd);
+  }
+  fd = fopen(rf_config_timestamp_path, "w+");
+  if (fd == nullptr) {
+    ALOGE("%s Unable to open file '%s' for writing", __func__,
+        rf_config_timestamp_path);
+  }
+  else
+  {
+    fwrite(&config_crc32_rf_, sizeof(uint32_t), 1, fd);
+    fclose(fd);
   }
 
-  fwrite(&config_crc32_, sizeof(uint32_t), 1, fd);
-  fclose(fd);
+  fd = fopen(tr_config_timestamp_path, "w+");
+  if (fd == nullptr) {
+    ALOGE("%s Unable to open file '%s' for writing", __func__,
+        tr_config_timestamp_path);
+  }
+  else
+  {
+    fwrite(&config_crc32_tr_, sizeof(uint32_t), 1, fd);
+    fclose(fd);
+  }
+  /* MODIFIED-END by zhangjie,BUG-10277814*/
 }
 
 /*******************************************************************************
@@ -740,6 +930,8 @@ CNfcParam::CNfcParam(const char* name, const string& value)
 CNfcParam::CNfcParam(const char* name, unsigned long value)
     : string(name), m_numValue(value) {}
 
+
+}  // namespace nxp // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
 /*******************************************************************************
 **
 ** Function:    GetStrValue
@@ -749,15 +941,38 @@ CNfcParam::CNfcParam(const char* name, unsigned long value)
 ** Returns:     True if found, otherwise False.
 **
 *******************************************************************************/
-extern "C" int GetNxpStrValue(const char* name, char* pValue,
-                              unsigned long len) {
-  CNfcConfig& rConfig = CNfcConfig::GetInstance();
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+extern int GetNxpStrValue(const char* name, char* pValue, unsigned long len) {
+  nxp::CNfcConfig& rConfig = nxp::CNfcConfig::GetInstance();
 
   return rConfig.getValue(name, pValue, len);
 }
 
 /*******************************************************************************
 **
+** Function:    GetNxpValueAsString
+**
+** Description: This API will return string format of value if value is either
+**              given as string or long in config file.
+**
+** Returns:     True if found, otherwise False.
+**
+*******************************************************************************/
+extern bool GetNxpValueAsString(const char* name, char* pValue,
+                                unsigned long len) {
+  const nxp::CNfcParam* pParam = nxp::CNfcConfig::GetInstance().find(name);
+  if (pParam == NULL) return false;
+  memset(pValue, 0, len);
+  if (pParam->str_len() > 0)
+    memcpy(pValue, pParam->str_value(), pParam->str_len());
+  else
+    memcpy(pValue, to_string(pParam->numValue()).c_str(),
+           sizeof(pParam->numValue()));
+  return true;
+}
+/*******************************************************************************
+**
+// MODIFIED-END by zhangjie, BUG-10277814
 ** Function:    GetByteArrayValue()
 **
 ** Description: Read byte array value from the config file.
@@ -769,13 +984,15 @@ extern "C" int GetNxpStrValue(const char* name, char* pValue,
 **              len - out parameter to return the number of bytes read from
 **                    config file, return -1 in case bufflen is not enough.
 **
-** Returns:     TRUE[1] if config param name is found in the config file, else
-**              FALSE[0]
+// MODIFIED-BEGIN by zhangjie, 2020-12-14, BUG-10277814
+** Returns:     true[1] if config param name is found in the config file, else
+**              false[0]
 **
 *******************************************************************************/
-extern "C" int GetNxpByteArrayValue(const char* name, char* pValue,
-                                    long bufflen, long* len) {
-  CNfcConfig& rConfig = CNfcConfig::GetInstance();
+extern int GetNxpByteArrayValue(const char* name, char* pValue, long bufflen,
+                                long* len) {
+  nxp::CNfcConfig& rConfig = nxp::CNfcConfig::GetInstance();
+  /* MODIFIED-END by zhangjie,BUG-10277814*/
 
   return rConfig.getValue(name, pValue, bufflen, len);
 }
@@ -789,12 +1006,14 @@ extern "C" int GetNxpByteArrayValue(const char* name, char* pValue,
 ** Returns:     true, if successful
 **
 *******************************************************************************/
-extern "C" int GetNxpNumValue(const char* name, void* pValue,
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+extern int GetNxpNumValue(const char* name, void* pValue,
                               unsigned long len) {
   if (!pValue) return false;
 
-  CNfcConfig& rConfig = CNfcConfig::GetInstance();
-  const CNfcParam* pParam = rConfig.find(name);
+  nxp::CNfcConfig& rConfig = nxp::CNfcConfig::GetInstance();
+  const nxp::CNfcParam* pParam = rConfig.find(name);
+  /* MODIFIED-END by zhangjie,BUG-10277814*/
 
   if (pParam == NULL) return false;
   unsigned long v = pParam->numValue();
@@ -830,37 +1049,13 @@ extern "C" int GetNxpNumValue(const char* name, void* pValue,
 ** Returns:     none
 **
 *******************************************************************************/
-extern "C" void resetNxpConfig()
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+extern void resetNxpConfig()
 
 {
-  CNfcConfig& rConfig = CNfcConfig::GetInstance();
+  nxp::CNfcConfig& rConfig = nxp::CNfcConfig::GetInstance();
 
   rConfig.clean();
-}
-
-/*******************************************************************************
-**
-** Function:    readOptionalConfig()
-**
-** Description: read Config settings from an optional conf file
-**
-** Returns:     none
-**
-*******************************************************************************/
-void readOptionalConfig(const char* extra) {
-  string strPath;
-  string configName(extra_config_base);
-  configName += extra;
-  configName += extra_config_ext;
-
-  if (alternative_config_path[0] != '\0') {
-    strPath.assign(alternative_config_path);
-    strPath += configName;
-  } else {
-    findConfigFilePathFromTransportConfigPaths(configName, strPath);
-  }
-
-  CNfcConfig::GetInstance().readConfig(strPath.c_str(), false);
 }
 
 /*******************************************************************************
@@ -872,9 +1067,28 @@ void readOptionalConfig(const char* extra) {
 ** Returns:     0 if not modified, 1 otherwise.
 **
 *******************************************************************************/
-extern "C" int isNxpConfigModified() {
-  CNfcConfig& rConfig = CNfcConfig::GetInstance();
+extern int isNxpConfigModified() {
+  nxp::CNfcConfig& rConfig = nxp::CNfcConfig::GetInstance();
   return rConfig.isModified();
+}
+/*******************************************************************************
+**
+** Function:    isNxpRFConfigModified()
+**
+** Description: check if config file has modified
+**
+** Returns:     0 if not modified, 1 otherwise.
+**
+*******************************************************************************/
+extern int isNxpRFConfigModified() {
+  int retRF = 0, rettransit = 0, ret = 0;
+  nxp::CNfcConfig& rConfig = nxp::CNfcConfig::GetInstance();
+  retRF = rConfig.isModified(nxp_rf_config_path);
+  rettransit = rConfig.isModified(transit_config_path);
+  ret = retRF | rettransit;
+  ALOGD("ret RF or Transit value %d", ret);
+  return ret;
+  /* MODIFIED-END by zhangjie,BUG-10277814*/
 }
 
 /*******************************************************************************
@@ -886,8 +1100,10 @@ extern "C" int isNxpConfigModified() {
 ** Returns:     0 if not modified, 1 otherwise.
 **
 *******************************************************************************/
-extern "C" int updateNxpConfigTimestamp() {
-  CNfcConfig& rConfig = CNfcConfig::GetInstance();
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+extern int updateNxpConfigTimestamp() {
+  nxp::CNfcConfig& rConfig = nxp::CNfcConfig::GetInstance();
+  /* MODIFIED-END by zhangjie,BUG-10277814*/
   rConfig.resetModified();
   return 0;
 }
