@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2012-2014 NXP Semiconductors
+ * Copyright (C) 2015 NXP Semiconductors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
+#include <phNxpNciHal_NfcDepSWPrio.h>
 #include <phNxpLog.h>
 #include <phNxpNciHal.h>
-#include <phNxpNciHal_NfcDepSWPrio.h>
 
 /* Timeout value to wait for NFC-DEP detection.*/
 #define CUSTOM_POLL_TIMEOUT 160
@@ -133,7 +133,7 @@ static NFCSTATUS phNxpNciHal_stop_polling_loop() {
   pthread_attr_init(&attr);
   pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
   if (pthread_create(&pthread, &attr, tmp_thread, (void*)&discover_type) != 0) {
-    NXPLOG_NCIHAL_E("fail to create pthread");
+    NXPLOG_NCIHAL_E("phNxpNciHal_resume_polling_loop");
   }
   pthread_attr_destroy(&attr);
   return status;
@@ -158,7 +158,7 @@ static NFCSTATUS phNxpNciHal_resume_polling_loop() {
   pthread_attr_init(&attr);
   pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
   if (pthread_create(&pthread, &attr, tmp_thread, (void*)&discover_type) != 0) {
-    NXPLOG_NCIHAL_E("fail to create pthread");
+    NXPLOG_NCIHAL_E("phNxpNciHal_resume_polling_loop");
   }
   pthread_attr_destroy(&attr);
   return status;
@@ -183,7 +183,7 @@ NFCSTATUS phNxpNciHal_start_polling_loop() {
   pthread_attr_init(&attr);
   pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
   if (pthread_create(&pthread, &attr, tmp_thread, (void*)&discover_type) != 0) {
-    NXPLOG_NCIHAL_E("fail to create pthread");
+    NXPLOG_NCIHAL_E("phNxpNciHal_resume_polling_loop");
   }
   pthread_attr_destroy(&attr);
   return status;
@@ -415,7 +415,7 @@ extern NFCSTATUS phNxpNciHal_clean_P2P_Prio() {
 void* tmp_thread(void* tmp) {
   NFCSTATUS status = NFCSTATUS_SUCCESS;
   uint16_t data_len;
-  NXPLOG_NCIHAL_W("tmp_thread: enter type=0x0%x", *((int*)tmp));
+  NXPLOG_NCIHAL_D("tmp_thread: enter type=0x0%x", *((int*)tmp));
   usleep(10 * 1000);
 
   switch (*((int*)tmp)) {
@@ -472,7 +472,7 @@ void* tmp_thread(void* tmp) {
       break;
   }
 
-  NXPLOG_NCIHAL_W("tmp_thread: exit");
+  NXPLOG_NCIHAL_D("tmp_thread: exit");
   return NULL;
 }
 /*******************************************************************************
@@ -496,7 +496,7 @@ NFCSTATUS phNxpNciHal_select_RF_Discovery(unsigned int RfID,
   pthread_attr_init(&attr);
   pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
   if (pthread_create(&pthread, &attr, tmp_thread, (void*)&discover_type) != 0) {
-    NXPLOG_NCIHAL_E("fail to create pthread");
+    NXPLOG_NCIHAL_E("phNxpNciHal_resume_polling_loop");
   }
   pthread_attr_destroy(&attr);
   return status;

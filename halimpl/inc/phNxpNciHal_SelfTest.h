@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2012-2014 NXP Semiconductors
+ * Copyright (C) 2015-2019 NXP Semiconductors // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -67,6 +67,37 @@ typedef struct phAntenna_St_Resp {
                                                   Tolerance 2*/
 } phAntenna_St_Resp_t; /* Instance of Transaction structure */
 
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+/* NCI Commands */
+#define NCI_CORE_RESET_NCI20_RSP   {0x40, 0x00, 0x01, 0x00}
+#define NCI_CORE_RESET_NCI20_NTF   {0x60, 0x00, 0x09, 0x02, 0x00, 0x20, 0x04, 0x04, 0x51, 0x12, 0x01, 0x03}
+#define NCI_CORE_INIT_NCI20_CMD    {0x20, 0x01, 0x02, 0x00, 0x00}
+#define NCI_CORE_INIT_NCI20_RSP    {0x40, 0x01, 0x1E, 0x00}
+#define NCI_CORE_INIT_NCI10_CMD    {0x20, 0x01, 0x00}
+#define NCI20_CORE_RESET_RSP_LEN   0x01
+#define NCI10_CORE_RESET_RSP_LEN   0x03
+#define NCI_CORE_RESET_STATUS_OK   0x00
+#define NCI_MSG_TYPE_MASK          0xF0
+
+/* Proprietary Commands */
+#define SYSTEM_SET_POWERMGT_CMD        {0x2F, 0x00, 0x01, 0x00}
+#define SYSTEM_SET_POWERMGT_CMD_1      {0x2F, 0x00, 0x01, 0x01}
+#define SYSTEM_SET_POWERMGT_RSP        {0x4F, 0x00, 0x01, 0x00}
+#define SYSTEM_PROPRIETARY_ACT_CMD     {0x2F, 0x02, 0x00}
+#define SYSTEM_PROPRIETARY_ACT_RSP     {0x4F, 0x02, 0x05, 0x00}
+#define SYSTEM_TEST_ANTENNA_CMD_1      {0x2F, 0x3D, 0x05, 0x20, 0x01, 0x00, 0x00, 0x00}
+#define SYSTEM_TEST_ANTENNA_RSP_1      {0x4F, 0x3D, 0x05, 0x00}
+#define SYSTEM_TEST_ANTENNA_CMD_2      {0x2F, 0x3D, 0x02, 0x20, 0x01}
+#define SYSTEM_TEST_ANTENNA_CMD_3      {0x2F, 0x3D, 0x02, 0x20, 0x00}
+#define SYSTEM_TEST_ANTENNA_CMD_4      {0x2F, 0x3D, 0x05, 0x20, 0x00, 0x00, 0x00, 0x00}
+#define SYSTEM_TEST_ANTENNA_CMD_5      {0x2F, 0x3D, 0x02, 0x01, 0x80}
+#define SYSTEM_TEST_ANTENNA_RSP_2      {0x4F, 0x3D, 05}
+#define SYSTEM_TEST_ANTENNA_CMD_6      {0x2F, 0x3D, 0x04, 0x08, 0x8C, 0x60, 0x03}
+#define SYSTEM_TEST_ANTENNA_CMD_7      {0x2F, 0x3D, 0x04, 0x02, 0xC8, 0x60, 0x03}
+#define SYSTEM_TEST_ANTENNA_CMD_8      {0x2F, 0x3D, 0x04, 0x02, 0xCD, 0x60, 0x03}
+#define SYSTEM_TEST_ANTENNA_CMD_9      {0x2F, 0x3D, 0x04, 0x04, 0x20, 0x08, 0x20}
+/* MODIFIED-END by zhangjie,BUG-10277814*/
+
 /*******************************************************************************
  **
  ** Function         phNxpNciHal_TestMode_open
@@ -122,6 +153,7 @@ NFCSTATUS phNxpNciHal_PrbsTestStart(phNxpNfc_PrbsType_t prbs_type,
                                     phNxpNfc_PrbsHwType_t hw_prbs_type,
                                     phNxpNfc_Tech_t tech,
                                     phNxpNfc_Bitrate_t bitrate);
+
 /*******************************************************************************
  **
  ** Function         phNxpNciHal_PrbsTestStop
