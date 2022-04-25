@@ -19,6 +19,6 @@
 
 #include <stdint.h>
 
-uint32_t sparse_crc32(uint32_t crc, const void* buf, int size);
+uint32_t sparse_crc32(uint32_t crc, const void* buf, size_t size); // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
 
 #endif

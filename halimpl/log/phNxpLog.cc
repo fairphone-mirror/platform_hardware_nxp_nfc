@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2010-2014 NXP Semiconductors
+ * Copyright 2015-2020 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -13,15 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#define LOG_TAG "NxpNfcHal"
+
+/* ############################################### Header Includes
+ * ################################################ */
 #include <stdio.h>
-#include <string.h>
 #if !defined(NXPLOG__H_INCLUDED)
-#include "phNxpConfig.h"
 #include "phNxpLog.h"
+#include "phNxpConfig.h"
 #endif
 #include <cutils/properties.h>
-#include <log/log.h>
 
 const char* NXPLOG_ITEM_EXTNS = "NxpExtns";
 const char* NXPLOG_ITEM_NCIHAL = "NxpHal";
@@ -37,8 +37,6 @@ const char* NXPLOG_ITEM_HCPR = "NxpHcpR";
 
 /* global log level structure */
 nci_log_level_t gLog_level;
-
-extern bool nfc_debug_enabled;
 
 /*******************************************************************************
  *
@@ -111,7 +109,6 @@ static void phNxpLog_SetExtnsLogLevel(uint8_t level) {
   if (GetNxpNumValue(NAME_NXPLOG_EXTNS_LOGLEVEL, &num, sizeof(num))) {
     gLog_level.extns_log_level =
         (level > (unsigned char)num) ? level : (unsigned char)num;
-    ;
   }
 
   len = property_get(PROP_NAME_NXPLOG_EXTNS_LOGLEVEL, valueStr, "");
@@ -138,7 +135,6 @@ static void phNxpLog_SetTmlLogLevel(uint8_t level) {
   if (GetNxpNumValue(NAME_NXPLOG_TML_LOGLEVEL, &num, sizeof(num))) {
     gLog_level.tml_log_level =
         (level > (unsigned char)num) ? level : (unsigned char)num;
-    ;
   }
 
   len = property_get(PROP_NAME_NXPLOG_TML_LOGLEVEL, valueStr, "");
@@ -249,7 +245,7 @@ void phNxpLog_InitializeLogLevel(void) {
   phNxpLog_SetDnldLogLevel(level);
   phNxpLog_SetNciTxLogLevel(level);
 
-  ALOGD_IF(nfc_debug_enabled,
+  ALOGD(
       "%s: global =%u, Fwdnld =%u, extns =%u, \
                 hal =%u, tml =%u, ncir =%u, \
                 ncix =%u",

@@ -1,6 +1,6 @@
 /******************************************************************************
  *
- *  Copyright 2018 NXP
+ *  Copyright 2018-2020 NXP // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -18,11 +18,16 @@
 
 #define LOG_TAG "nxpnfc@1.0-service"
 #include <android/hardware/nfc/1.1/INfc.h>
-#include <vendor/nxp/nxpnfc/1.0/INxpNfc.h>
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+#include <vendor/nxp/nxpnfc/2.0/INxpNfc.h>
 
 #include <hidl/LegacySupport.h>
 #include "Nfc.h"
 #include "NxpNfc.h"
+#include "DwpEseUpdater.h"
+#include "DwpSeChannelCallback.h"
+#include "DwpSeEvtCallback.h"
+/* MODIFIED-END by zhangjie,BUG-10277814*/
 
 // Generated HIDL files
 using android::hardware::nfc::V1_1::INfc;
@@ -32,25 +37,34 @@ using android::hardware::joinRpcThreadpool;
 using android::sp;
 using android::status_t;
 using android::OK;
-using vendor::nxp::nxpnfc::V1_0::INxpNfc;
-using vendor::nxp::nxpnfc::V1_0::implementation::NxpNfc;
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+using vendor::nxp::nxpnfc::V2_0::INxpNfc;
+using vendor::nxp::nxpnfc::V2_0::implementation::NxpNfc;
 
 int main() {
-    ALOGD("NFC HAL Service 1.1 is starting.");
-    sp<INfc> nfc_service = new Nfc();
+  ALOGD("Registering NFC HALIMPL Service v1.1...");
+  sp<INfc> nfc_service = new Nfc();
 
-    configureRpcThreadpool(1, true /*callerWillJoin*/);
-    status_t status = nfc_service->registerAsService();
-    if (status != OK) {
-        LOG_ALWAYS_FATAL("Could not register service for NFC HAL Iface (%d).", status);
-        return -1;
+  configureRpcThreadpool(1, true /*callerWillJoin*/);
+  eseClient.checkIfEseClientUpdateReqd();
+  status_t status = nfc_service->registerAsService();
+  if (status != OK) {
+    LOG_ALWAYS_FATAL("Could not register service for NFC HAL Iface (%d).",
+                     status);
+    return -1;
     }
+
+    ALOGD("Registering NFC HALIOCTL Service v1.0...");
     sp<INxpNfc> nxp_nfc_service = new NxpNfc();
     status = nxp_nfc_service->registerAsService();
     if (status != OK) {
         ALOGD("Could not register service for NXP NFC Extn Iface (%d).", status);
     }
-    ALOGD("NFC service is ready");
+    ALOGE("Before calling JCOP JCOS_doDownload");
+    eseClient.doEseUpdateIfReqd();
+    ALOGE("After calling JCOS_doDownload");
+    ALOGD("NFC HAL Service is ready");
+    /* MODIFIED-END by zhangjie,BUG-10277814*/
     joinRpcThreadpool();
     return 1;
 }

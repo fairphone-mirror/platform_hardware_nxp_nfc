@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2010-2014 NXP Semiconductors
+ * Copyright (C) 2015-2018 NXP Semiconductors // MODIFIED by zhangjie, 2020-12-17,BUG-10277814
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,22 +26,27 @@
 ************************* Include Files ****************************************
 */
 
-#include <phDal4Nfc_messageQueueLib.h>
-#include <phNfcCompId.h>
 #include <phNfcStatus.h>
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+#include <semaphore.h>
 #include <phOsalNfc_Timer.h>
 #include <pthread.h>
-#include <semaphore.h>
-
-#define FW_LIB_ROOT_DIR "/vendor/lib/"
-#define FW_BIN_ROOT_DIR "/vendor/firmware/"
-#define FW_LIB_EXTENSION ".so"
-#define FW_BIN_EXTENSION ".bin"
+#include <phDal4Nfc_messageQueueLib.h>
+#include <phNfcCompId.h>
 
 /* HAL Version number (Updated as per release) */
-#define NXP_MW_VERSION_MAJ (3U)
-#define NXP_MW_VERSION_MIN (5U)
+#define NXP_MW_VERSION_MAJ (0x04)
+#define NXP_MW_VERSION_MIN (0x04)
 
+#define GET_EEPROM_DATA (1U)
+#define SET_EEPROM_DATA (2U)
+
+#define BITWISE (1U)
+#define BYTEWISE (2U)
+
+#define GET_FW_DWNLD_FLAG (1U)
+#define RESET_FW_DWNLD_FLAG (2U)
+/* MODIFIED-END by zhangjie,BUG-10277814*/
 /*
  *****************************************************************
  ***********  System clock source selection configuration ********
@@ -64,13 +69,72 @@
  * If Clk_Src is set to PLL, make sure to set the Clk_Freq also*
  *****************************************************************
  */
-#define CLK_FREQ_UNDEF 0
-#define CLK_FREQ_13MHZ 1
-#define CLK_FREQ_19_2MHZ 2
-#define CLK_FREQ_24MHZ 3
-#define CLK_FREQ_26MHZ 4
-#define CLK_FREQ_38_4MHZ 5
-#define CLK_FREQ_52MHZ 6
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+#define CLK_FREQ_UNDEF         0
+#define CLK_FREQ_13MHZ         1
+#define CLK_FREQ_19_2MHZ       2
+#define CLK_FREQ_24MHZ         3
+#define CLK_FREQ_26MHZ         4
+#define CLK_FREQ_32MHZ         5
+#define CLK_FREQ_38_4MHZ       6
+#define CLK_FREQ_52MHZ         7
+
+static const uint8_t SET_CONFIG_CMD_PLL_13MHZ[] = {0x20, 0x02, 0x0C, 0x01, 0xA0,
+                                                   0x20, 0x08, 0x08, 0x52, 0xA2,
+                                                   0x02, 0x30, 0x01, 0xE1, 0x02};
+
+static const uint8_t SET_CONFIG_CMD_DPLL_13MHZ[] = {0x20, 0x02, 0x0C, 0x01,
+                                                    0xA0, 0x26, 0x08, 0x40,
+                                                    0x42, 0xA3, 0x02, 0x88,
+                                                    0x01, 0xE2, 0x02};
+
+static const uint8_t SET_CONFIG_CMD_PLL_19_2MHZ[] = {0x20, 0x02, 0x0C, 0x01,
+                                                     0xA0, 0x20, 0x08, 0x88,
+                                                     0x51, 0xE3, 0x02, 0xB8,
+                                                     0x21, 0xE1, 0x02};
+
+static const uint8_t SET_CONFIG_CMD_DPLL_19_2MHZ[] = {0x20, 0x02, 0x0C, 0x01,
+                                                      0xA0, 0x26, 0x08, 0x88,
+                                                      0x01, 0xE2, 0x02, 0xF0,
+                                                      0x00, 0xA2, 0x01};
+
+static const uint8_t SET_CONFIG_CMD_PLL_24MHZ[] = {0x20, 0x02, 0x0C, 0x01, 0xA0,
+                                                   0x20, 0x08, 0x28, 0xC2, 0xA2,
+                                                   0x83, 0x88, 0x11, 0xE1, 0x02};
+
+static const uint8_t SET_CONFIG_CMD_DPLL_24MHZ[] = {0x20, 0x02, 0x0C, 0x01,
+                                                    0xA0, 0x26, 0x08, 0x38,
+                                                    0x41, 0xD3, 0x02, 0x88,
+                                                    0x01, 0xE2, 0x02};
+
+static const uint8_t SET_CONFIG_CMD_PLL_26MHZ[] = {0x20, 0x02, 0x0C, 0x01, 0xA0,
+                                                   0x20, 0x08, 0x08, 0x52, 0xA2,
+                                                   0x82, 0x30, 0x01, 0xE1, 0x02};
+
+static const uint8_t SET_CONFIG_CMD_DPLL_26MHZ[] = {0x20, 0x02, 0x0C, 0x01,
+                                                    0xA0, 0x26, 0x08, 0x20,
+                                                    0x41, 0xA3, 0x01, 0x88,
+                                                    0x01, 0xE2, 0x02};
+
+static const uint8_t SET_CONFIG_CMD_PLL_32MHZ[] = {0x20, 0x02, 0x0C, 0x01, 0xA0,
+                                                   0x20, 0x08, 0xB8, 0x51, 0xA3,
+                                                   0x82, 0x88, 0xF1, 0xF0, 0x02};
+
+static const uint8_t SET_CONFIG_CMD_DPLL_32MHZ[] = {0x20, 0x02, 0x0C, 0x01,
+                                                    0xA0, 0x26, 0x08, 0xB0,
+                                                    0x01, 0xA3, 0x82, 0x88,
+                                                    0x01, 0xE2, 0x02};
+
+static const uint8_t SET_CONFIG_CMD_PLL_38_4MHZ[] = {0x20, 0x02, 0x0C, 0x01,
+                                                     0xA0, 0x20, 0x08, 0x88,
+                                                     0x51, 0xE3, 0x82, 0xB8,
+                                                     0x21, 0xE1, 0x02};
+
+static const uint8_t SET_CONFIG_CMD_DPLL_38_4MHZ[] = {0x20, 0x02, 0x0C, 0x01,
+                                                      0xA0, 0x26, 0x08, 0x88,
+                                                      0x01, 0xE2, 0x82, 0xF0,
+                                                      0x00, 0xA2, 0x01};
+                                                      /* MODIFIED-END by zhangjie,BUG-10277814*/
 
 /* Set to one of CLK_FREQ_<value> */
 #define NXP_SYS_CLK_FREQ_SEL CLK_FREQ_19_2MHZ

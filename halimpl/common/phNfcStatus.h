@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2010-2014 NXP Semiconductors
+ * Copyright (C) 2015 NXP Semiconductors // MODIFIED by zhangjie, 2020-12-17,BUG-10277814
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -39,7 +39,7 @@
  *  The macro is not required for the NFCSTATUS_SUCCESS value.
  *  This is the only return value to be used directly.
  *  For all other values it shall be used in assignment and conditional
- * statements, e.g.:
+ *statements, e.g.: // MODIFIED by zhangjie, 2020-12-14,BUG-10277814
  *     NFCSTATUS status = PHNFCSTVAL(phNfcCompID, phNfcStatus); ...
  *     if (status == PHNFCSTVAL(phNfcCompID, phNfcStatus)) ...
  */
@@ -89,6 +89,14 @@
 #define NFCSTATUS_BUFFER_TOO_SMALL (0x0003)
 
 /*
+ // MODIFIED-BEGIN by zhangjie, 2020-12-14, BUG-10277814
+ * The function indicates given module not initialized
+ */
+#define NFC_STATUS_NOT_INITIALIZED (0x0004)
+
+/*
+// MODIFIED-END by zhangjie, BUG-10277814
+
  * Device specifier/handle value is invalid for the operation
  */
 #define NFCSTATUS_INVALID_DEVICE (0x0006)
@@ -299,8 +307,22 @@
 /* No registry node matches the specified input data. */
 #define NFCSTATUS_NODE_NOT_FOUND (0x0017)
 
+/* MODIFIED-BEGIN by zhangjie, 2020-12-14,BUG-10277814*/
+#define NFCSTATUS_SMX_SPI_STATE (0x00F0)
+
+/* The current module is free ; one might use it */
+#define NFCSTATUS_SMX_IDLE_STATE (0x00F1)
+
+/* The current module is busy with wired; one might use it */
+#define NFCSTATUS_SMX_WIRED_STATE (0x00F3)
+
+/* The current module is free ; one might use it */
+#define NFCSTATUS_NFCC_DWNLD_STATE (0x00F4)
+/* MODIFIED-END by zhangjie,BUG-10277814*/
+
 /* The current module is busy ; one might retry later */
 #define NFCSTATUS_SMX_BAD_STATE (0x00F0)
+
 
 /* The Abort mechanism has failed for unexpected reason: user can try again*/
 #define NFCSTATUS_ABORT_FAILED (0x00F2)
