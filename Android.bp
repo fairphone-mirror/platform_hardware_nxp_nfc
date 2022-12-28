@@ -121,7 +121,7 @@ cc_binary {
 }
 
 cc_binary {
-    name: "android.hardware.nfc@1.2-service",
+    name: "_deprecated_android.hardware.nfc@1.2-service",
     init_rc: ["1.2/android.hardware.nfc@1.2-service.rc"],
     defaults: ["nxp_nfc_defaults"],
     srcs: [
